@@ -5,10 +5,14 @@ from __future__ import annotations
 import allure
 import pytest
 
-from api.client import to_epoch
-from core.helpers import pull_to_refresh, swipe_down, swipe_up
 from steps.app_steps import AppSteps
-from steps.data_setup import setup_standard_news
+from utils.assertions import (
+    assert_all_in,
+    assert_elements_visible,
+    assert_in,
+    assert_not_in,
+    assert_status_equals,
+)
 
 FEATURE = "Control panel"
 
@@ -19,26 +23,19 @@ FEATURE = "Control panel"
 @allure.testcase("Cases.csv#TC-CP-01")
 @pytest.mark.smoke
 @pytest.mark.skip(reason="Ручной регресс: список зависит от общего стенда (см. Result.md)")
-def test_tc_cp_01_open(logged_admin: AppSteps):
-    titles = setup_standard_news(logged_admin)
-    logged_admin.open_news().open_control_panel()
-    logged_admin.cp.assert_screen()
+def test_tc_cp_01_open(control_panel_with_standard_data: tuple[AppSteps, dict[str, str]]):
+    steps, titles = control_panel_with_standard_data
+    steps.cp.assert_screen()
 
-    for item in (logged_admin.bar.MAIN_MENU, logged_admin.bar.TRADEMARK,
-                 logged_admin.bar.OUR_MISSION, logged_admin.bar.PROFILE,
-                 "news_sort_button", "news_filter_button", "add_news_image_view"):
-        assert logged_admin.cp.is_visible(item), f"Элемент {item} не виден"
+    assert_elements_visible(steps.cp, (*steps.bar.HEADER_ITEMS, *steps.cp.TOOLBAR_ITEMS))
 
-    displayed = logged_admin.cp.titles()
-    for title in titles.values():
-        assert title in displayed, f"Новость «{title}» отсутствует в Control panel"
-    assert logged_admin.cp.status_of(titles["today"]).upper() == "ACTIVE"
-    assert logged_admin.cp.status_of(titles["inactive"]).upper() == "NOT ACTIVE"
+    displayed = steps.cp.titles()
+    assert_all_in(titles.values(), displayed, "В Control panel отображены не все подготовленные новости")
+    assert_status_equals(steps.cp.status_of(titles["today"]), "ACTIVE")
+    assert_status_equals(steps.cp.status_of(titles["inactive"]), "NOT ACTIVE")
 
-    with allure.step("Прокрутить список вниз и вверх"):
-        swipe_up(logged_admin.driver)
-        swipe_down(logged_admin.driver)
-    assert all(t in logged_admin.cp.titles() for t in titles.values())
+    steps.cp.scroll_down_and_up()
+    assert_all_in(titles.values(), steps.cp.titles())
 
 
 @allure.feature(FEATURE)
@@ -46,25 +43,12 @@ def test_tc_cp_01_open(logged_admin: AppSteps):
 @allure.severity(allure.severity_level.NORMAL)
 @allure.testcase("Cases.csv#TC-CP-09")
 @pytest.mark.skip(reason="Ручной регресс: список зависит от общего стенда (см. Result.md)")
-def test_tc_cp_09_delete(logged_admin: AppSteps):
-    title = logged_admin.create_news_via_api(
-        title="Новость для удаления [метка времени]",
-        category="Объявление",
-        publish_date=to_epoch(0, 10, 0),
-    )["title"]
-    logged_admin.open_news().open_control_panel()
-    assert title in logged_admin.cp.titles()
+def test_tc_cp_09_delete(control_panel_with_news: tuple[AppSteps, str]):
+    steps, title = control_panel_with_news
+    assert_in(title, steps.cp.titles())
 
-    logged_admin.delete_news_via_ui(title)
-    assert title not in logged_admin.cp.titles()
+    steps.delete_news_via_ui(title)
+    assert_not_in(title, steps.cp.titles())
 
-    with allure.step("Проверить отсутствие в News и Main"):
-        logged_admin.bar.select_main_menu("News")
-        pull_to_refresh(logged_admin.driver, "news_list_swipe_refresh")
-        assert title not in logged_admin.news.titles()
-        logged_admin.bar.select_main_menu("Main")
-        pull_to_refresh(logged_admin.driver, "main_swipe_refresh")
-        assert title not in logged_admin.main.titles()
-
-    with allure.step("Проверить отсутствие в GET /news"):
-        assert logged_admin.api.find_news(logged_admin.token, title) == []
+    steps.verify_news_absent_in_news_and_main(title)
+    steps.verify_news_absent_on_server(title)

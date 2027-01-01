@@ -12,8 +12,10 @@
 | `core/driver.py` | Сессия Appium UiAutomator2 и управление устройством через `adb` |
 | `core/waits.py` | Явные ожидания (`WebDriverWait`), без `sleep()` |
 | `core/helpers.py` | Уникальные заголовки, даты, жесты |
-| `pages/` | Page Objects с `resource-id` из приложения |
-| `steps/` | Составные шаги и фикстуры изоляции |
+| `pages/` | Page Objects с `resource-id` из приложения и шагами Allure |
+| `steps/` | Составные шаги поверх Page Objects и API |
+| `utils/assertions.py` | Модуль проверок (assertions) с шагами Allure |
+| `tests/conftest.py` | Фикстуры окружения, авторизации и подготовки экранов/данных |
 | `tests/` | Тест-кейсы, сгруппированные по экранам |
 | `pytest.ini` | Настройки pytest и Allure |
 
@@ -48,7 +50,7 @@ pytest
 pytest -m smoke
 
 # Один кейс
-pytest tests/test_auth.py::TestAuth::test_tc_auth_02_success_login
+pytest tests/test_auth.py::test_tc_auth_02_success_login
 
 # Отчёт Allure (требуется установленный allure CLI)
 allure serve allure-results

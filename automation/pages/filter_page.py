@@ -19,10 +19,14 @@ CANCEL = "filter_news_cancel_button"
 
 
 class FilterPage(BasePage):
+    DATE_START = DATE_START
+    DATE_END = DATE_END
+
     @allure.step("Проверить экран «Filter news»")
     def assert_screen(self):
         text_present(self.driver, "Filter news")
-        return self.el(APPLY)
+        self.el(APPLY)
+        return self
 
     @allure.step("Открыть дропдаун категорий")
     def open_categories(self):
@@ -35,20 +39,29 @@ class FilterPage(BasePage):
         self.hide_keyboard()
         return self
 
+    @allure.step("Получить выбранную категорию в фильтре")
     def category_value(self) -> str:
         return self.text_of(CATEGORY)
 
-    @allure.step("Указать дату начала")
+    @allure.step("Указать дату начала периода: {day}.{month}.{year}")
     def set_date_start(self, year: int, month: int, day: int):
         self.click(DATE_START)
         set_date(self.driver, year, month, day)
         return self
 
-    @allure.step("Указать дату окончания")
+    @allure.step("Указать дату окончания периода: {day}.{month}.{year}")
     def set_date_end(self, year: int, month: int, day: int):
         self.click(DATE_END)
         set_date(self.driver, year, month, day)
         return self
+
+    @allure.step("Получить значение поля начальной даты")
+    def date_start_value(self) -> str:
+        return self.text_of(DATE_START)
+
+    @allure.step("Получить значение поля конечной даты")
+    def date_end_value(self) -> str:
+        return self.text_of(DATE_END)
 
     @allure.step("Установить чекбоксы статуса: active={active}, inactive={inactive}")
     def set_status_checkboxes(self, active: bool, inactive: bool):
@@ -58,6 +71,7 @@ class FilterPage(BasePage):
                 checkbox.click()
         return self
 
+    @allure.step("Получить состояние чекбоксов Active и Not active")
     def checkboxes_checked(self) -> tuple[bool, bool]:
         return self.el(ACTIVE).is_selected(), self.el(INACTIVE).is_selected()
 

@@ -12,8 +12,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 from api.client import NewsApiClient
 from config import ADMIN_LOGIN, ADMIN_PASSWORD, WAIT_TIMEOUT
 from core.driver import set_airplane_mode
-from core.helpers import unique_title
-from core.waits import text_present
+from core.helpers import by_id, unique_title
+from core.waits import clickable, text_present
 from pages import (
     AppBar,
     AuthPage,
@@ -25,6 +25,7 @@ from pages import (
     NewsPage,
     SplashPage,
 )
+from utils.assertions import assert_empty, assert_in, assert_not_in
 
 
 class AppSteps:
@@ -50,8 +51,14 @@ class AppSteps:
             self._token = self.api.login(ADMIN_LOGIN, ADMIN_PASSWORD)
         return self._token
 
+    @allure.step("Сохранить токен авторизации для API-клиента")
     def set_token(self, token: str) -> None:
         self._token = token
+
+    @allure.step("Установить авиарежим на устройстве: enabled={enabled}")
+    def set_offline(self, enabled: bool = True) -> "AppSteps":
+        set_airplane_mode(self.driver, enabled)
+        return self
 
     # --- Навигация и авторизация -----------------------------------------
 
@@ -82,18 +89,22 @@ class AppSteps:
         self.mission.assert_title()
         return self
 
+    @allure.step("Открыть фильтр новостей с экрана News")
+    def open_filter_from_news(self) -> "AppSteps":
+        clickable(self.driver, by_id(self.news.FILTER)).click()
+        self.filter.assert_screen()
+        return self
+
     @allure.step("Открыть фильтр из Control panel")
     def open_filter_from_control_panel(self) -> "AppSteps":
-        from core.helpers import by_id
-        from core.waits import clickable
-
-        clickable(self.driver, by_id("news_filter_button")).click()
+        clickable(self.driver, by_id(self.cp.FILTER)).click()
         self.filter.assert_screen()
         self.filter.set_status_checkboxes(True, True)
         return self
 
-    # --- Подготовка тестовых данных --------------------------------------
+    # --- Подготовка и изменение тестовых данных --------------------------
 
+    @allure.step("Зарегистрировать заголовок «{title}» для удаления в teardown")
     def track(self, title: str) -> str:
         """Зарегистрировать заголовок для удаления в teardown."""
         self._created_titles.add(title)
@@ -108,6 +119,7 @@ class AppSteps:
             self._created_ids.add(int(created["id"]))
         return created
 
+    @allure.step("Ожидать появления новости «{title}» на сервере")
     def wait_for_api_news(self, title: str, timeout: float = WAIT_TIMEOUT) -> list[dict[str, Any]]:
         """Ожидать появления/обновления новости на сервере без sleep()."""
         return WebDriverWait(self.driver, timeout).until(
@@ -141,9 +153,109 @@ class AppSteps:
         self.cp.refresh()
         return title
 
+    @allure.step("Заполнить форму Creating для «{title}» и выполнить двойное нажатие SAVE")
+    def create_news_with_double_save(
+        self,
+        *,
+        title: str,
+        category: str = "Объявление",
+        description: str = "Описание",
+    ) -> str:
+        self.track(title)
+        now = datetime.now()
+        self.cp.add_news()
+        self.edit.assert_creating()
+        self.edit.select_category(category)
+        self.edit.set_title(title)
+        self.edit.set_publish_date(now.year, now.month, now.day)
+        self.edit.set_publish_time(now.hour, max(0, now.minute - 1))
+        self.edit.set_description(description)
+        self.edit.double_save()
+        text_present(self.driver, "Control panel")
+        return title
+
+    @allure.step("Отредактировать новость «{old_title}» → «{new_title}» через UI")
+    def edit_news_via_ui(
+        self,
+        *,
+        old_title: str,
+        new_title: str,
+        category: str,
+        description: str,
+    ) -> str:
+        self.track(new_title)
+        self.cp.edit_news(old_title)
+        self.edit.assert_editing()
+        self.edit.select_category(category).set_title(new_title).set_description(description).save()
+        text_present(self.driver, "Control panel")
+        return new_title
+
+    @allure.step("Открыть форму Creating и ввести заголовок «{title}»")
+    def start_creating_news_with_title(self, title: str) -> str:
+        self.track(title)
+        self.cp.add_news()
+        self.edit.assert_creating().set_title(title)
+        return title
+
+    @allure.step("Нажать CANCEL в форме новости и получить текст диалога подтверждения")
+    def cancel_form_and_get_dialog_text(self) -> str:
+        self.edit.cancel()
+        return self.edit.dialog_message()
+
+    @allure.step("Отменить закрытие формы (нажать Cancel в диалоге)")
+    def dismiss_cancel_dialog(self) -> None:
+        self.edit.dialog_cancel()
+
+    @allure.step("Подтвердить выход из формы без сохранения (CANCEL → OK)")
+    def confirm_cancel_and_return_to_control_panel(self) -> None:
+        self.edit.cancel()
+        self.edit.dialog_ok()
+        text_present(self.driver, "Control panel")
+
     @allure.step("Удалить новость «{title}» через UI")
     def delete_news_via_ui(self, title: str) -> None:
         self.cp.delete_news(title)
+
+    # --- Составные проверки на нескольких экранах ------------------------
+
+    @allure.step("Проверить отображение новости «{title}» в News и Main")
+    def verify_news_present_in_news_and_main(self, title: str) -> None:
+        self.bar.select_main_menu("News")
+        self.news.pull_to_refresh()
+        assert_in(title, self.news.titles())
+
+        self.bar.select_main_menu("Main")
+        self.main.pull_to_refresh()
+        assert_in(title, self.main.titles())
+
+    @allure.step("Проверить обновлённую новость «{title}» и её описание в News и Main")
+    def verify_edited_news_in_news_and_main(self, title: str, description: str) -> None:
+        self.bar.select_main_menu("News")
+        self.news.pull_to_refresh()
+        assert_in(title, self.news.titles())
+        self.news.expand_card(title)
+        assert_in(description, self.news.descriptions())
+
+        self.bar.select_main_menu("Main")
+        self.main.pull_to_refresh()
+        assert_in(title, self.main.titles())
+
+    @allure.step("Проверить отсутствие новости «{title}» в News и Main")
+    def verify_news_absent_in_news_and_main(self, title: str) -> None:
+        self.bar.select_main_menu("News")
+        self.news.pull_to_refresh()
+        assert_not_in(title, self.news.titles())
+
+        self.bar.select_main_menu("Main")
+        self.main.pull_to_refresh()
+        assert_not_in(title, self.main.titles())
+
+    @allure.step("Проверить отсутствие новости «{title}» в GET /news")
+    def verify_news_absent_on_server(self, title: str) -> None:
+        assert_empty(
+            self.api.find_news(self.token, title),
+            f"Новость «{title}» осталась на сервере после удаления",
+        )
 
     @allure.step("Очистить созданные тестовые данные")
     def cleanup(self) -> None:
@@ -153,11 +265,19 @@ class AppSteps:
                 try:
                     self.api.delete_news(self._token, news_id)
                 except Exception as exc:  # noqa: BLE001
-                    allure.attach(f"id={news_id}: {exc}", name="ошибка очистки", attachment_type=allure.attachment_type.TEXT)
+                    allure.attach(
+                        f"id={news_id}: {exc}",
+                        name="ошибка очистки",
+                        attachment_type=allure.attachment_type.TEXT,
+                    )
             self._created_ids.clear()
             for title in list(self._created_titles):
                 try:
                     self.api.delete_by_title(self._token, title)
                 except Exception as exc:  # noqa: BLE001
-                    allure.attach(f"{title}: {exc}", name="ошибка очистки", attachment_type=allure.attachment_type.TEXT)
+                    allure.attach(
+                        f"{title}: {exc}",
+                        name="ошибка очистки",
+                        attachment_type=allure.attachment_type.TEXT,
+                    )
             self._created_titles.clear()

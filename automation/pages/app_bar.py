@@ -19,6 +19,8 @@ class AppBar(BasePage):
     MENU_NEWS = "menu_item_news"
     MENU_LOGOUT = "authorization_logout_menu_item"
 
+    HEADER_ITEMS = (MAIN_MENU, TRADEMARK, OUR_MISSION, PROFILE)
+
     @allure.step("Открыть главное меню")
     def open_main_menu(self):
         self.click(self.MAIN_MENU)

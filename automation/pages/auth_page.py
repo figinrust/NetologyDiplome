@@ -15,6 +15,10 @@ SIGN_IN_PROGRESS = "enter_button_progress"
 
 
 class AuthPage(BasePage):
+    LOGIN = LOGIN
+    PASSWORD = PASSWORD
+    SIGN_IN = SIGN_IN
+
     @allure.step("Ожидать экран Authorization")
     def wait_for_screen(self, timeout: float = WAIT_TIMEOUT):
         return text_present(self.driver, "Authorization", timeout)
@@ -37,9 +41,11 @@ class AuthPage(BasePage):
         self.submit()
         return self
 
+    @allure.step("Получить текущее значение поля Login")
     def login_value(self) -> str:
         return self.text_of(LOGIN)
 
+    @allure.step("Проверить отображение экрана Authorization")
     def assert_screen_visible(self, timeout: float = WAIT_TIMEOUT) -> None:
         visible(self.driver, by_id(SIGN_IN), timeout)
         text_present(self.driver, "Authorization", timeout)

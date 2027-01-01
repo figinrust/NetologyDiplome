@@ -6,10 +6,14 @@ import allure
 import pytest
 
 from config import DIALOG_WRONG_PERIOD
-from core.helpers import by_id
-from core.waits import clickable
 from steps.app_steps import AppSteps
-from steps.data_setup import setup_eight_categories, setup_period_news, setup_standard_news
+from utils.assertions import (
+    assert_empty,
+    assert_equal,
+    assert_in,
+    assert_none_in,
+    assert_true,
+)
 
 FEATURE = "Фильтр новостей"
 
@@ -19,23 +23,18 @@ FEATURE = "Фильтр новостей"
 @allure.severity(allure.severity_level.NORMAL)
 @allure.testcase("Cases.csv#TC-FLT-03")
 @pytest.mark.skip(reason="Ручной регресс: список зависит от общего стенда (см. Result.md)")
-def test_tc_flt_03_category(logged_admin: AppSteps):
-    by_category = setup_eight_categories(logged_admin)
-    logged_admin.open_news()
-    filter_page = logged_admin.filter
-    logged_admin.news.open_filter()
-    filter_page.assert_screen()
+def test_tc_flt_03_category(filter_with_categories: tuple[AppSteps, dict[str, str]]):
+    steps, by_category = filter_with_categories
+    steps.filter.select_category("Объявление")
+    assert_equal(steps.filter.category_value(), "Объявление")
 
-    filter_page.select_category("Объявление")
-    assert filter_page.category_value() == "Объявление"
-    filter_page.apply()
-    logged_admin.news.assert_screen()
+    steps.filter.apply()
+    steps.news.assert_screen()
 
-    displayed = logged_admin.news.titles()
-    assert by_category["Объявление"] in displayed
-    for category, title in by_category.items():
-        if category != "Объявление":
-            assert title not in displayed, f"После фильтра осталась новость категории {category}"
+    displayed = steps.news.titles()
+    assert_in(by_category["Объявление"], displayed)
+    other_titles = [title for category, title in by_category.items() if category != "Объявление"]
+    assert_none_in(other_titles, displayed, "После фильтрации остались новости других категорий")
 
 
 @allure.feature(FEATURE)
@@ -44,18 +43,22 @@ def test_tc_flt_03_category(logged_admin: AppSteps):
 @allure.testcase("Cases.csv#TC-FLT-09")
 @allure.issue("D-04", "Bug_report.csv#D-04")
 @pytest.mark.defect
-@pytest.mark.xfail(reason="D-04: обратный период не валидируется, фильтр применяется и список пустеет", strict=True)
-def test_tc_flt_09_reversed_period(logged_admin: AppSteps):
-    setup_period_news(logged_admin)
-    logged_admin.open_news()
-    before = logged_admin.news.titles()
-    logged_admin.news.open_filter()
-    logged_admin.filter.set_date_start(2026, 12, 12)
-    logged_admin.filter.set_date_end(2026, 12, 10)
-    logged_admin.filter.apply()
-    logged_admin.filter.dialog_text(DIALOG_WRONG_PERIOD)
-    logged_admin.filter.dialog_ok()
-    assert logged_admin.news.titles() == before, "Список новостей изменился после невалидного периода"
+@pytest.mark.xfail(
+    reason="D-04: обратный период не валидируется, фильтр применяется и список пустеет",
+    strict=True,
+)
+def test_tc_flt_09_reversed_period(news_with_period_data: tuple[AppSteps, dict[str, str]]):
+    steps, _ = news_with_period_data
+    before = steps.news.titles()
+
+    steps.open_filter_from_news()
+    steps.filter.set_date_start(2026, 12, 12)
+    steps.filter.set_date_end(2026, 12, 10)
+    steps.filter.apply()
+
+    steps.filter.dialog_text(DIALOG_WRONG_PERIOD)
+    steps.filter.dialog_ok()
+    assert_equal(steps.news.titles(), before, "Список новостей изменился после невалидного периода")
 
 
 @allure.feature(FEATURE)
@@ -65,21 +68,22 @@ def test_tc_flt_09_reversed_period(logged_admin: AppSteps):
 @allure.issue("D-06", "Bug_report.csv#D-06")
 @pytest.mark.defect
 @pytest.mark.xfail(reason="D-06: при снятых обоих чекбоксах отображаются все новости", strict=True)
-def test_tc_flt_13_no_status_checkboxes(logged_admin: AppSteps):
-    titles = setup_standard_news(logged_admin)
-    logged_admin.open_news()
-    logged_admin.open_control_panel()
-    logged_admin.open_filter_from_control_panel()
+def test_tc_flt_13_no_status_checkboxes(
+    control_panel_with_standard_data: tuple[AppSteps, dict[str, str]],
+):
+    steps, titles = control_panel_with_standard_data
+    steps.open_filter_from_control_panel()
 
-    logged_admin.filter.set_status_checkboxes(False, False)
-    assert logged_admin.filter.checkboxes_checked() == (False, False)
-    logged_admin.filter.apply()
+    steps.filter.set_status_checkboxes(False, False)
+    assert_equal(steps.filter.checkboxes_checked(), (False, False))
+    steps.filter.apply()
 
-    displayed = logged_admin.cp.titles()
+    displayed = steps.cp.titles()
     shown_own = [t for t in titles.values() if t in displayed]
-    assert not shown_own, f"При снятых чекбоксах показаны новости: {shown_own}"
-    assert logged_admin.cp.is_visible("control_panel_empty_news_list_text_view") or logged_admin.driver.find_elements(
-        "id", "android:id/message"
+    assert_empty(shown_own, f"При снятых чекбоксах показаны новости: {shown_own}")
+    assert_true(
+        steps.cp.is_empty_state_or_dialog_visible(),
+        "Ожидалось пустое состояние Control panel или предупреждающий диалог",
     )
 
 
@@ -89,21 +93,19 @@ def test_tc_flt_13_no_status_checkboxes(logged_admin: AppSteps):
 @allure.testcase("Cases.csv#TC-FLT-14")
 @allure.issue("D-05", "Bug_report.csv#D-05")
 @pytest.mark.defect
-@pytest.mark.xfail(reason="D-05: форма фильтра не сохраняет выбранные значения и нет индикации активного фильтра", strict=True)
-def test_tc_flt_14_filter_context_saved(logged_admin: AppSteps):
-    setup_eight_categories(logged_admin)
-    setup_period_news(logged_admin)
-    logged_admin.open_news()
-    logged_admin.news.open_filter()
-    logged_admin.filter.select_category("Объявление")
-    logged_admin.filter.set_date_start(2026, 12, 10)
-    logged_admin.filter.set_date_end(2026, 12, 12)
-    logged_admin.filter.apply()
-    logged_admin.news.assert_screen()
+@pytest.mark.xfail(
+    reason="D-05: форма фильтра не сохраняет выбранные значения и нет индикации активного фильтра",
+    strict=True,
+)
+def test_tc_flt_14_filter_context_saved(filter_with_categories_and_period: AppSteps):
+    steps = filter_with_categories_and_period
+    steps.filter.select_category("Объявление")
+    steps.filter.set_date_start(2026, 12, 10)
+    steps.filter.set_date_end(2026, 12, 12)
+    steps.filter.apply()
+    steps.news.assert_screen()
 
-    with allure.step("Повторно открыть фильтр и проверить сохранение контекста"):
-        clickable(logged_admin.driver, by_id("news_filter_button")).click()
-        logged_admin.filter.assert_screen()
-        assert logged_admin.filter.category_value() == "Объявление", "Категория фильтра не сохранилась"
-        assert logged_admin.filter.text_of("filter_news_date_start_edit_text") == "10.12.2026"
-        assert logged_admin.filter.text_of("filter_news_date_end_edit_text") == "12.12.2026"
+    steps.open_filter_from_news()
+    assert_equal(steps.filter.category_value(), "Объявление", "Категория фильтра не сохранилась")
+    assert_equal(steps.filter.date_start_value(), "10.12.2026", "Начальная дата фильтра не сохранилась")
+    assert_equal(steps.filter.date_end_value(), "12.12.2026", "Конечная дата фильтра не сохранилась")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import allure
 
 from config import APP_PACKAGE
@@ -31,19 +33,33 @@ class NewsListWidget(BasePage):
     EDIT = EDIT
     EXPAND = EXPAND
     ALL_NEWS = ALL_NEWS
+    TOOLBAR_BUTTONS = (SORT, FILTER, EDIT)
+    CARD_REQUIRED_CHILDREN = (ITEM_CATEGORY_ICON, ITEM_DATE, ITEM_EXPAND)
 
+    @allure.step("Получить видимые карточки новостей")
     def cards(self):
         return self.all(CARD)
 
+    @allure.step("Получить заголовки новостей в списке с прокруткой")
     def titles(self) -> list[str]:
         return self.titles_scrolled(CARD, ITEM_TITLE)
 
+    @allure.step("Отфильтровать тестовые новости в порядке отображения на экране")
+    def own_titles_order(self, titles_map: Mapping[str, str]) -> list[str]:
+        known = set(titles_map.values())
+        return [t for t in self.titles() if t in known]
+
+    @allure.step("Получить даты публикации видимых карточек новостей")
     def dates(self) -> list[str]:
         return self.texts_in(CARD, ITEM_DATE)
 
+    @allure.step("Получить тексты описаний раскрытых карточек новостей")
     def descriptions(self) -> list[str]:
-        return [e.text for e in self.driver.find_elements("id", f"{APP_PACKAGE}:id/{ITEM_DESC}")
-                if e.is_displayed() and e.text]
+        return [
+            e.text
+            for e in self.driver.find_elements("id", f"{APP_PACKAGE}:id/{ITEM_DESC}")
+            if e.is_displayed() and e.text
+        ]
 
     @allure.step("Нажать кнопку сортировки")
     def sort(self):
